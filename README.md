@@ -126,3 +126,62 @@ Variabel konfigurasi juga dapat dipakai langsung tanpa `npm run`:
 ```bash
 node scripts/monitor.js
 ```
+
+## 8. Deployment dengan Docker Compose (Lab 13)
+
+Seluruh sistem (Gateway, Product Service, Order Service, Notification Service, dan RabbitMQ) dijalankan dengan satu perintah.
+
+### Environment Variables
+Salin `.env.example` menjadi `.env` (opsional, default sudah tersedia):
+
+| Variable | Default | Dipakai oleh |
+|---|---|---|
+| `RABBITMQ_USER` | `guest` | RabbitMQ, Order Service, Notification Service |
+| `RABBITMQ_PASSWORD` | `guest` | RabbitMQ, Order Service, Notification Service |
+
+Alamat antar-container (`PRODUCT_SERVICE_URL`, `ORDER_SERVICE_URL`, `AMQP_URL`, dan seterusnya) sudah diatur di `docker-compose.yml`. Di dalam jaringan Compose, service dipanggil dengan nama service (mis. `http://product-service:3000`).
+
+### Menjalankan
+```bash
+docker compose up -d --build
+docker compose ps
+```
+
+Akses:
+- Gateway / Swagger gabungan: `http://localhost:8080/docs`
+- Health gateway: `http://localhost:8080/health`, `/product-service/health`, `/order-service/health`
+- Notification Service: `http://localhost:3002/health`
+- RabbitMQ Management UI: `http://localhost:15672` (user/password sesuai `.env`)
+
+Product dan Order Service tidak dipublikasikan ke host; akses lewat Gateway.
+
+Hentikan sistem:
+```bash
+docker compose down
+```
+
+### Pengujian
+```bash
+npm test                 # automated test Lab 12 (berjalan di host)
+npm run smoke:test       # BASE_URL default http://localhost:8080
+```
+
+### Uji Kegagalan Service
+```bash
+# Normal: harus 201
+curl -i -X POST http://localhost:8080/order-service/orders \
+  -H "Content-Type: application/json" -d '{"productId":1,"qty":1}'
+
+# Matikan Product Service
+docker compose stop product-service
+
+# Harus 503: {"error":"product-service tidak tersedia, coba lagi nanti"}
+curl -i -X POST http://localhost:8080/order-service/orders \
+  -H "Content-Type: application/json" -d '{"productId":1,"qty":1}'
+
+# Nyalakan kembali: harus 201 lagi
+docker compose start product-service
+```
+
+### Catatan CI
+Workflow `.github/workflows/ci.yml` menjalankan `docker compose up -d --build`, menunggu health check semua service, lalu menjalankan `npm test` dan smoke test. Log Compose diunggah sebagai artifact, dan stack dihentikan dengan `docker compose down -v`.
